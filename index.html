@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bonz's Pizza: Michael's Night</title>
+    <style>
+        :root { --green: #00ff41; --red: #ff0000; --purple: #8000ff; --blue: #00d4ff; }
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Courier New', monospace; color: white; touch-action: none; }
+        
+        /* TELAS - IMPORTANTE: display none para não aparecerem no início */
+        #menu-inicial { position: fixed; width: 100%; height: 100%; z-index: 9000; display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000; }
+        #vitoria { position: fixed; width: 100%; height: 100%; z-index: 9500; display: none; flex-direction: column; align-items: center; justify-content: center; background: #000; }
+        #document-screen { position: fixed; width: 100%; height: 100%; z-index: 9000; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,0.9); }
+        
+        /* HUD */
+        #hud { position: fixed; top: 10px; left: 10px; z-index: 100; display: none; background: rgba(0,0,0,0.8); padding: 10px; border: 1px solid #333; }
+        .bar-ui { width: 120px; height: 10px; border: 1px solid #fff; margin: 4px 0; background: #222; }
+        #subtitles { position: fixed; bottom: 100px; width: 100%; text-align: center; font-size: 1.2rem; color: #ffff00; text-shadow: 2px 2px #000; z-index: 1000; pointer-events: none; }
+
+        /* TABLET */
+        #tablet-interface { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #050505; z-index: 2000; display: none; border: 10px solid #222; }
+        #mapa { position: relative; width: 260px; height: 200px; margin: 20px auto; border: 2px solid var(--green); }
+        .tracker { position: absolute; width: 12px; height: 12px; border: 1px solid white; transition: 0.5s; }
+
+        /* BOTÕES */
+        .ui-controls { position: fixed; bottom: 20px; width: 100%; display: flex; justify-content: space-around; z-index: 500; }
+        .btn-game { padding: 15px; background: #111; color: white; border: 2px solid #fff; font-weight: bold; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="subtitles"></div>
+
+<div id="menu-inicial">
+    <h1 style="color:var(--red); font-size: 3rem;">BONZ'S PIZZA</h1>
+    <p>O TURNO DE MICHAEL</p>
+    <button class="btn-game" onclick="comecarJogo()">INICIAR NOITE</button>
+</div>
+
+<div id="vitoria">
+    <h1 style="color:var(--green); font-size: 6rem; text-shadow: 0 0 20px var(--green);">6 AM</h1>
+    <p>Você sobreviveu...</p>
+    <button class="btn-game" onclick="location.reload()">VOLTAR AO MENU</button>
+</div>
+
+<div id="hud">
+    BATERIA: <div class="bar-ui"><div id="p-fill" style="background:var(--green); width:100%; height:100%;"></div></div>
+    SANIDADE: <div class="bar-ui"><div id="i-fill" style="background:var(--purple); width:100%; height:100%;"></div></div>
+    <div id="relogio" style="font-weight:bold;">12:00 AM</div>
+</div>
+
+<div id="tablet-interface">
+    <div id="mapa">
+        <div id="track-bonz" class="tracker" style="background:red;"></div>
+        <div id="track-nosey" class="tracker" style="background:gray;"></div>
+        <div style="position:absolute; bottom:5px; left:110px; color:white; font-size:10px;">SALA</div>
+    </div>
+    <button class="btn-game" style="margin: 0 auto; display: block;" onclick="fecharTablet()">BAIXAR MONITOR</button>
+</div>
+
+<div class="ui-controls">
+    <button class="btn-game" onclick="togglePorta()">PORTA</button>
+    <button class="btn-game" onclick="toggleLuz()">LUZ TETO</button>
+    <button class="btn-game" onclick="abrirTablet()">TABLET</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+    let scene, camera, renderer, porta, bonz, nosey, spotTeto;
+    let emJogo = false, energia = 100, insonia = 100, portaAberta = true;
+    let tempoNoite = 0, bonzCam = 1;
+
+    function falar(texto) {
+        const sub = document.getElementById('subtitles');
+        sub.innerText = "Michael: " + texto;
+        let msg = new SpeechSynthesisUtterance(texto);
+        msg.lang = 'pt-BR';
+        window.speechSynthesis.speak(msg);
+        setTimeout(() => { if(sub.innerText.includes(texto)) sub.innerText = ""; }, 4000);
+    }
+
+    function comecarJogo() {
+        // Esconde o menu e garante que a vitória esteja escondida
+        document.getElementById('menu-inicial').style.display = 'none';
+        document.getElementById('vitoria').style.display = 'none';
+        
+        init3D();
+        falar("Mais uma noite... espero sair vivo daqui.");
+        
+        // Animação de entrada da câmera
+        let intro = setInterval(() => {
+            camera.position.z -= 0.1;
+            if(camera.position.z <= 3.5) {
+                clearInterval(intro);
+                document.getElementById('hud').style.display = 'block';
+                emJogo = true;
+                mainLoop();
+            }
+        }, 30);
+    }
+
+    function init3D() {
+        scene = new THREE.Scene();
+        camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+        renderer = new THREE.WebGLRenderer({antialias: true});
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Cenário Simples
+        scene.add(new THREE.GridHelper(20, 20));
+        
+        porta = new THREE.Mesh(new THREE.BoxGeometry(4, 6, 0.2), new THREE.MeshStandardMaterial({color: 0x222}));
+        porta.position.set(0, 3, -4.8); scene.add(porta);
+
+        bonz = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshStandardMaterial({color: 0x440000}));
+        bonz.position.set(0, 1, -15); scene.add(bonz);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.2));
+        spotTeto = new THREE.SpotLight(0xffffff, 0, 10, 0.5);
+        spotTeto.position.set(0, 6, 0); scene.add(spotTeto);
+
+        camera.position.set(0, 1.6, 10);
+    }
+
+    function mainLoop() {
+        setInterval(() => {
+            if(!emJogo) return;
+
+            tempoNoite++;
+            document.getElementById('relogio').innerText = Math.floor(tempoNoite / 10) + ":00 AM";
+            
+            // Consumo de energia
+            energia -= (portaAberta ? 0.1 : 0.5);
+            document.getElementById('p-fill').style.width = energia + "%";
+
+            // CONDIÇÃO DE VITÓRIA (6 AM)
+            if(tempoNoite >= 60) { 
+                emJogo = false; 
+                document.getElementById('vitoria').style.display = 'flex';
+                document.getElementById('hud').style.display = 'none';
+                return;
+            }
+
+            // IA do Bonz
+            if(Math.random() > 0.8) {
+                bonzCam = Math.min(bonzCam + 1, 6);
+                if(bonzCam === 6 && portaAberta) {
+                    falar("NÃO! ELE ME PEGOU!");
+                    location.reload(); 
+                }
+            }
+        }, 1000);
+    }
+
+    function togglePorta() {
+        portaAberta = !portaAberta;
+        porta.position.y = portaAberta ? 3 : -2.8;
+        if(!portaAberta) { falar("Porta fechada."); bonzCam = 1; }
+    }
+
+    function toggleLuz() {
+        spotTeto.intensity = spotTeto.intensity ? 0 : 5;
+    }
+
+    function abrirTablet() { document.getElementById('tablet-interface').style.display = 'block'; }
+    function fecharTablet() { document.getElementById('tablet-interface').style.display = 'none'; }
+
+    function render() { requestAnimationFrame(render); renderer.render(scene, camera); }
+    render();
+</script>
+</body>
+</html>
